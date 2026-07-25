@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>書籍バーコードスキャナー → Calil</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f0f1a;
+      color: #e8e8f0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #a78bfa;
+      margin-bottom: 4px;
+    }
+
+    .subtitle {
+      font-size: 0.8rem;
+      color: #6b7280;
+      margin-bottom: 14px;
+      text-align: center;
+    }
+
+    /* ── HTTPS 警告 ── */
+    #https-warning {
+      display: none;
+      width: 100%;
+      max-width: 480px;
+      margin-bottom: 12px;
+      padding: 12px 14px;
+      background: #2d1a00;
+      border: 1px solid #b45309;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      color: #fcd34d;
+      line-height: 1.5;
+    }
+
+    #https-warning strong { display: block; margin-bottom: 4px; font-size: 0.88rem; }
+
+    /* ── カメラ選択 ── */
+    #camera-select-wrap {
+      width: 100%;
+      max-width: 480px;
+      margin-bottom: 10px;
+    }
+
+    select {
+      width: 100%;
+      background: #1a1a2e;
+      border: 1px solid #2d2d4e;
+      color: #d1d5db;
+      padding: 9px 12px;
+      border-radius: 9px;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    select:focus { border-color: #6366f1; }
+
+    /* ── カメラエリア ── */
+    .camera-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 480px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #1a1a2e;
+      border: 2px solid #2d2d4e;
+      aspect-ratio: 4/3;
+    }
+
+    #video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* スキャン照準線 */
+    .scan-line {
+      position: absolute;
+      left: 10%;
+      right: 10%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #a78bfa, #6366f1, #a78bfa, transparent);
+      animation: sweep 2s ease-in-out infinite;
+      pointer-events: none;
+    }
+    @keyframes sweep {
+      0%   { top: 20%; opacity: 0.4; }
+      50%  { top: 80%; opacity: 1;   }
+      100% { top: 20%; opacity: 0.4; }
+    }
+
+    /* コーナーマーカー */
+    .corner {
+      position: absolute;
+      width: 26px; height: 26px;
+      border-color: #a78bfa;
+      border-style: solid;
+      pointer-events: none;
+    }
+    .corner.tl { top: 12%; left: 10%; border-width: 3px 0 0 3px; border-radius: 4px 0 0 0; }
+    .corner.tr { top: 12%; right: 10%; border-width: 3px 3px 0 0; border-radius: 0 4px 0 0; }
+    .corner.bl { bottom: 12%; left: 10%; border-width: 0 0 3px 3px; border-radius: 0 0 0 4px; }
+    .corner.br { bottom: 12%; right: 10%; border-width: 0 3px 3px 0; border-radius: 0 0 4px 0; }
+
+    /* ステータス */
+    #status {
+      width: 100%;
+      max-width: 480px;
+      margin-top: 12px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      text-align: center;
+      background: #1a1a2e;
+      border: 1px solid #2d2d4e;
+      color: #9ca3af;
+      min-height: 42px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.3s, color 0.3s, border-color 0.3s;
+    }
+    #status.detected { background: #1e1b4b; border-color: #6366f1; color: #c4b5fd; }
+    #status.error    { background: #1f1015; border-color: #7f1d1d; color: #fca5a5; }
+
+    /* 検出結果カード */
+    #result-card {
+      display: none;
+      width: 100%;
+      max-width: 480px;
+      margin-top: 12px;
+      background: #1a1a2e;
+      border: 1px solid #3730a3;
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    #result-card .label {
+      font-size: 0.7rem;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 4px;
+    }
+
+    #result-card .isbn-text {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: #e0e7ff;
+      letter-spacing: 0.06em;
+      margin-bottom: 14px;
+    }
+
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+    .btn {
+      flex: 1;
+      min-width: 130px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .btn:active { opacity: 0.8; transform: scale(0.97); }
+
+    .btn-calil { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; }
+    .btn-reset { background: #2d2d4e; color: #a0a0c0; }
+
+    /* 履歴 */
+    #history-section { width: 100%; max-width: 480px; margin-top: 18px; }
+    #history-section h2 {
+      font-size: 0.75rem;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 8px;
+    }
+    #history-list { display: flex; flex-direction: column; gap: 6px; }
+
+    .history-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #1a1a2e;
+      border: 1px solid #2d2d4e;
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 0.84rem;
+      gap: 8px;
+    }
+    .history-isbn { font-weight: 600; color: #c4b5fd; letter-spacing: 0.04em; flex: 1; }
+    .history-time { font-size: 0.7rem; color: #4b5563; white-space: nowrap; }
+    .btn-sm {
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      white-space: nowrap;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: #fff;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>📚 書籍バーコードスキャナー</h1>
+  <p class="subtitle">カメラにバーコードをかざすと Calil で検索します</p>
+
+  <!-- file:// 警告バナー -->
+  <div id="https-warning">
+    <strong>⚠️ HTTPS が必要です</strong>
+    このファイルを <code>file://</code> で開いているため、Android Chrome ではカメラが使えません。<br>
+    <a href="https://app.netlify.com/drop" target="_blank" style="color:#fbbf24;">Netlify Drop</a> などにアップロードして HTTPS URL でアクセスしてください。
+  </div>
+
+  <div id="camera-select-wrap">
+    <select id="camera-select"><option>カメラを読み込み中…</option></select>
+  </div>
+
+  <div class="camera-wrap">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="scan-line"></div>
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+  </div>
+
+  <div id="status">📷 カメラを起動しています…</div>
+
+  <div id="result-card">
+    <div class="label">検出された ISBN</div>
+    <div class="isbn-text" id="isbn-display"></div>
+    <div class="btn-row">
+      <a id="calil-link" class="btn btn-calil" href="#" target="_blank" rel="noopener">
+        📖 Calil で図書館を検索
+      </a>
+      <button class="btn btn-reset" id="reset-btn">🔄 もう一度スキャン</button>
+    </div>
+  </div>
+
+  <div id="history-section" style="display:none">
+    <h2>スキャン履歴</h2>
+    <div id="history-list"></div>
+  </div>
+
+  <!-- ZXing (BarcodeDetector 非対応環境のフォールバック) -->
+  <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+
+  <script>
+    // ── 要素 ────────────────────────────────────────────────
+    const video          = document.getElementById('video');
+    const statusEl       = document.getElementById('status');
+    const resultCard     = document.getElementById('result-card');
+    const isbnDisplay    = document.getElementById('isbn-display');
+    const calilLink      = document.getElementById('calil-link');
+    const resetBtn       = document.getElementById('reset-btn');
+    const camSelect      = document.getElementById('camera-select');
+    const historySection = document.getElementById('history-section');
+    const historyList    = document.getElementById('history-list');
+    const httpsWarning   = document.getElementById('https-warning');
+
+    // ── file:// 警告 ────────────────────────────────────────
+    if (location.protocol === 'file:') {
+      httpsWarning.style.display = 'block';
+    }
+
+    // ── 状態 ────────────────────────────────────────────────
+    let scanning    = false;
+    let rafId       = null;   // requestAnimationFrame ID (BarcodeDetector用)
+    let zxingReader = null;   // ZXing インスタンス
+    let currentStream = null;
+    let history     = [];
+    try { history = JSON.parse(localStorage.getItem('calil_history') || '[]'); } catch(_) {}
+
+    // ── Calil URL ────────────────────────────────────────────
+    const calilUrl = isbn => `https://calil.jp/book/${isbn}`;
+
+    // ── ISBN 正規化 ──────────────────────────────────────────
+    function normalizeIsbn(raw) {
+      const digits = raw.replace(/[^0-9X]/gi, '');
+      if (/^97[89]\d{10}$/.test(digits)) return digits;          // ISBN-13
+      if (/^\d{9}[\dX]$/i.test(digits)) {                        // ISBN-10 → ISBN-13
+        const base  = '978' + digits.slice(0, 9);
+        const check = (10 - base.split('').reduce((s, d, i) =>
+          s + parseInt(d) * (i % 2 === 0 ? 1 : 3), 0) % 10) % 10;
+        return base + check;
+      }
+      return digits || raw;
+    }
+
+    // ── 履歴 ────────────────────────────────────────────────
+    function addHistory(isbn) {
+      const now = new Date();
+      const entry = {
+        isbn,
+        time: `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`
+      };
+      history = [entry, ...history.filter(h => h.isbn !== isbn)].slice(0, 10);
+      try { localStorage.setItem('calil_history', JSON.stringify(history)); } catch(_) {}
+      renderHistory();
+    }
+
+    function renderHistory() {
+      if (!history.length) { historySection.style.display = 'none'; return; }
+      historySection.style.display = 'block';
+      historyList.innerHTML = history.map(h => `
+        <div class="history-item">
+          <span class="history-isbn">${h.isbn}</span>
+          <span class="history-time">${h.time}</span>
+          <a class="btn-sm" href="${calilUrl(h.isbn)}" target="_blank" rel="noopener">Calil</a>
+        </div>
+      `).join('');
+    }
+
+    // ── バーコード検出時（ユーザー操作で Calil を開く）──────────
+    function onDetected(rawText) {
+      if (!scanning) return;
+      scanning = false;
+      stopScanLoop();
+
+      const isbn = normalizeIsbn(rawText);
+
+      statusEl.textContent = `✅ 検出: ${isbn}`;
+      statusEl.className = 'detected';
+
+      isbnDisplay.textContent = isbn;
+      calilLink.href = calilUrl(isbn);
+      resultCard.style.display = 'block';
+
+      // バイブレーション（Android対応）
+      if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+
+      addHistory(isbn);
+
+      // ★ window.open はポップアップブロックされるため使用しない
+      //    ユーザーが「Calil で図書館を検索」ボタンをタップして開く
+    }
+
+    // ── スキャンループ停止 ───────────────────────────────────
+    function stopScanLoop() {
+      if (rafId)       { cancelAnimationFrame(rafId); rafId = null; }
+      if (zxingReader) { try { zxingReader.reset(); } catch(_) {} zxingReader = null; }
+    }
+
+    // ── ストリーム停止 ───────────────────────────────────────
+    function stopStream() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(t => t.stop());
+        currentStream = null;
+      }
+      video.srcObject = null;
+    }
+
+    // ── BarcodeDetector ループ（Chrome/Android ネイティブ）────
+    async function runBarcodeDetector(detector) {
+      if (!scanning) return;
+      try {
+        const results = await detector.detect(video);
+        if (results.length > 0) {
+          onDetected(results[0].rawValue);
+          return;
+        }
+      } catch(_) {}
+      rafId = requestAnimationFrame(() => runBarcodeDetector(detector));
+    }
+
+    // ── ZXing ループ（フォールバック）───────────────────────
+    function runZxing(stream) {
+      zxingReader = new ZXing.BrowserMultiFormatReader();
+      zxingReader.decodeFromStream(stream, video, (result, err) => {
+        if (result && scanning) {
+          onDetected(result.getText());
+        }
+      });
+    }
+
+    // ── スキャン開始 ────────────────────────────────────────
+    async function startScanning(deviceId) {
+      stopScanLoop();
+      stopStream();
+
+      scanning = true;
+      resultCard.style.display = 'none';
+      statusEl.textContent = '📷 スキャン中… バーコードをかざしてください';
+      statusEl.className = '';
+
+      // カメラ制約：Android 背面カメラ優先
+      const constraints = {
+        video: deviceId
+          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      };
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        currentStream = stream;
+        video.srcObject = stream;
+        await video.play();
+
+        // BarcodeDetector が使えれば優先（Android Chrome ネイティブ）
+        if ('BarcodeDetector' in window) {
+          const formats = await BarcodeDetector.getSupportedFormats().catch(() => [
+            'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e'
+          ]);
+          const detector = new BarcodeDetector({ formats });
+          runBarcodeDetector(detector);
+        } else {
+          // ZXing フォールバック（iOS Safari / 旧環境）
+          runZxing(stream);
+        }
+
+      } catch (e) {
+        scanning = false;
+        let msg = e.message;
+        if (e.name === 'NotAllowedError')  msg = 'カメラの使用が許可されていません。ブラウザの設定を確認してください。';
+        if (e.name === 'NotFoundError')    msg = 'カメラが見つかりません。';
+        if (e.name === 'NotReadableError') msg = 'カメラが他のアプリに使用されています。';
+        statusEl.textContent = `⚠️ ${msg}`;
+        statusEl.className = 'error';
+      }
+    }
+
+    // ── カメラ一覧 ───────────────────────────────────────────
+    async function loadCameras() {
+      try {
+        // まず権限を取得してからデバイス一覧を取得する（Android 必須）
+        const tmp = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        tmp.getTracks().forEach(t => t.stop());
+
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const cameras = devices.filter(d => d.kind === 'videoinput');
+
+        camSelect.innerHTML = cameras.map((c, i) =>
+          `<option value="${c.deviceId}">${c.label || `カメラ ${i + 1}`}</option>`
+        ).join('');
+
+        // 背面カメラを自動選択
+        const backIdx = cameras.findIndex(c => /back|rear|environment/i.test(c.label));
+        if (backIdx >= 0) camSelect.selectedIndex = backIdx;
+
+        camSelect.addEventListener('change', () => startScanning(camSelect.value));
+
+        startScanning(cameras[camSelect.selectedIndex]?.deviceId);
+
+      } catch (e) {
+        let msg = 'カメラへのアクセスが許可されていません。';
+        if (location.protocol === 'file:') msg += ' HTTPS 経由でアクセスしてください（上記の警告を参照）。';
+        statusEl.textContent = `⚠️ ${msg}`;
+        statusEl.className = 'error';
+        camSelect.innerHTML = '<option>利用不可</option>';
+      }
+    }
+
+    // ── リセット ─────────────────────────────────────────────
+    resetBtn.addEventListener('click', () => startScanning(camSelect.value));
+
+    // ── 初期化 ───────────────────────────────────────────────
+    renderHistory();
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      statusEl.textContent = '⚠️ このブラウザはカメラAPIに対応していません。Chrome を使用してください。';
+      statusEl.className = 'error';
+      camSelect.innerHTML = '<option>利用不可</option>';
+    } else {
+      loadCameras();
+    }
+  </script>
+</body>
+</html>
